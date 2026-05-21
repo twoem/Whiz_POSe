@@ -156,6 +156,13 @@ export const setupElectronMock = () => {
       getApprovedOutlets: async () => {
           console.log('[Mock] getApprovedOutlets');
           return [];
+      },
+      relaunchWithMode: async (mode) => {
+          console.log('[Mock] relaunchWithMode:', mode);
+      },
+      getAppMode: async () => {
+          console.log('[Mock] getAppMode');
+          return null;
       }
     };
   }

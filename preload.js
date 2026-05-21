@@ -176,6 +176,8 @@ contextBridge.exposeInMainWorld('electron', {
   },
 
   devReset: () => ipcRenderer.invoke('dev-reset'),
+  relaunchWithMode: (mode) => ipcRenderer.invoke('relaunch-with-mode', mode),
+  getAppMode: () => ipcRenderer.invoke('get-app-mode'),
 
   startDiscovery: () => ipcRenderer.invoke('start-discovery'),
   getDiscoveredServers: () => ipcRenderer.invoke('get-discovered-servers'),

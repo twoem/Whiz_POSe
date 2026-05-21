@@ -12,6 +12,8 @@
     "dev": "concurrently \"npm:dev:vite\" \"npm:dev:electron\"",
     "dev:vite": "vite --port 5174",
     "dev:electron": "electron . http://localhost:5174",
+    "dev:server": "electron . http://localhost:5174 --mode=server --port=3000",
+    "dev:outlet": "electron . http://localhost:5174 --mode=outlet --port=3001",
     "build": "npm run build:exe",
     "build:exe": "vite build --emptyOutDir && electron-builder",
     "preview": "vite preview",

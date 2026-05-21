@@ -73,29 +73,31 @@ const Navigation = () => {
             {isServer ? <LayoutDashboard className="w-5 h-5" /> : <Coffee className="w-5 h-5" />}
             <span>{isServer ? "Hub Overview" : "POS"}</span>
           </NavLink>
-          {!isServer && (
-            <>
-              <NavLink to="/mobile-receipts" className={navLinkClasses}>
-                <Smartphone className="w-5 h-5" />
-                <span>Mobile Receipts</span>
-              </NavLink>
-              <NavLink to="/customers" className={navLinkClasses}>
-                <Users className="w-5 h-5" />
-                <span>Credits</span>
-              </NavLink>
-              <NavLink to="/previous-receipts" className={navLinkClasses}>
-                <Printer className="w-5 h-5" />
-                <span>Old Receipts</span>
-              </NavLink>
-              <NavLink to="/invoices" className={navLinkClasses}>
-                <FileText className="w-5 h-5" />
-                <span>Invoices & Quotes</span>
-              </NavLink>
-            </>
+          {isServer && (
+            <NavLink to="/pos" className={navLinkClasses}>
+              <Coffee className="w-5 h-5" />
+              <span>POS Terminal</span>
+            </NavLink>
           )}
+          <NavLink to="/mobile-receipts" className={navLinkClasses}>
+            <Smartphone className="w-5 h-5" />
+            <span>Mobile Receipts</span>
+          </NavLink>
+          <NavLink to="/customers" className={navLinkClasses}>
+            <Users className="w-5 h-5" />
+            <span>Credits</span>
+          </NavLink>
+          <NavLink to="/previous-receipts" className={navLinkClasses}>
+            <Printer className="w-5 h-5" />
+            <span>Old Receipts</span>
+          </NavLink>
+          <NavLink to="/invoices" className={navLinkClasses}>
+            <FileText className="w-5 h-5" />
+            <span>Invoices & Quotes</span>
+          </NavLink>
         </NavGroup>
 
-        {isAdminOrManager && !isServer && (
+        {isAdminOrManager && (
           <NavGroup title="Analytics">
             <NavLink to="/dashboard" className={navLinkClasses}>
               <Activity className="w-5 h-5" />
@@ -112,24 +114,22 @@ const Navigation = () => {
           </NavGroup>
         )}
 
-        {!isServer && (
-          <NavGroup title="Management">
-            <NavLink to="/expenses" className={navLinkClasses}>
+        <NavGroup title="Management">
+          <NavLink to="/expenses" className={navLinkClasses}>
+            <DollarSign className="w-5 h-5" />
+            <span>Expenses</span>
+          </NavLink>
+          {isAdminOrManager && (
+            <NavLink to="/salaries" className={navLinkClasses}>
               <DollarSign className="w-5 h-5" />
-              <span>Expenses</span>
+              <span>Salaries</span>
             </NavLink>
-            {isAdminOrManager && (
-              <NavLink to="/salaries" className={navLinkClasses}>
-                <DollarSign className="w-5 h-5" />
-                <span>Salaries</span>
-              </NavLink>
-            )}
-            <NavLink to="/loyalty" className={navLinkClasses}>
-              <Gift className="w-5 h-5" />
-              <span>Loyalty</span>
-            </NavLink>
-          </NavGroup>
-        )}
+          )}
+          <NavLink to="/loyalty" className={navLinkClasses}>
+            <Gift className="w-5 h-5" />
+            <span>Loyalty</span>
+          </NavLink>
+        </NavGroup>
 
         {isAdminOrManager && !isOutlet && (
           <NavGroup title="Inventory">
@@ -142,7 +142,7 @@ const Navigation = () => {
 
         {isAdminOrManager && (
           <NavGroup title="Administration">
-            {!isOutlet && !isServer && (
+            {!isOutlet && (
               <NavLink to="/sync" className={navLinkClasses}>
                 <Database className="w-5 h-5" />
                 <span>Sync</span>
@@ -161,14 +161,12 @@ const Navigation = () => {
           </NavGroup>
         )}
 
-        {!isServer && (
-          <NavGroup title="Tools">
-              <NavLink to="/scanner" className={navLinkClasses}>
-                  <Camera className="w-5 h-5" />
-                  <span>Scanner</span>
-              </NavLink>
-          </NavGroup>
-        )}
+        <NavGroup title="Tools">
+            <NavLink to="/scanner" className={navLinkClasses}>
+                <Camera className="w-5 h-5" />
+                <span>Scanner</span>
+            </NavLink>
+        </NavGroup>
       </nav>
 
       <div className="p-4 border-t border-gray-200 space-y-2">

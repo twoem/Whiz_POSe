@@ -92,6 +92,8 @@ declare global {
         deleteUser: (userId: string) => Promise<{ success: boolean; error?: string }>;
       };
       devReset: () => Promise<{ success: boolean; error?: string }>;
+      relaunchWithMode: (mode: 'server' | 'outlet') => Promise<void>;
+      getAppMode: () => Promise<'server' | 'outlet' | null>;
       startDiscovery: () => Promise<boolean>;
       getDiscoveredServers: () => Promise<any[]>;
       onDiscoveredServers: (callback: (event: any, servers: any[]) => void) => void;
@@ -289,6 +291,7 @@ export interface BusinessSetup {
   showPrintPreview?: boolean;
   onScreenKeyboard?: boolean;
   printerPaperWidth?: number; // Paper width in mm
+  duplicateReceipts?: boolean;
   isSetup: boolean;
   isLoggedIn: boolean; // Added for login state
   mode?: 'server' | 'outlet';

@@ -10,6 +10,7 @@ import OnScreenKeyboard from './components/OnScreenKeyboard';
 import ChangelogModal from './components/ChangelogModal';
 import ErrorBoundary from './components/ErrorBoundary';
 import AutoLogoutModal from './components/AutoLogoutModal';
+import DevBootloader from './components/DevBootloader';
 import { useEffect, useRef, useState } from 'react';
 import { useAutoLogout } from './hooks/useAutoLogout';
 import { CheckCircle2 } from 'lucide-react';
@@ -31,6 +32,13 @@ function App() {
   }));
 
   const [showChangelog, setShowChangelog] = useState(false);
+  const [appMode, setAppMode] = useState<'server' | 'outlet' | null>(null);
+
+  useEffect(() => {
+    if (window.electron && window.electron.getAppMode) {
+        window.electron.getAppMode().then(setAppMode);
+    }
+  }, []);
 
   useEffect(() => {
     const lastVersion = localStorage.getItem('last_seen_version');
@@ -177,6 +185,12 @@ function App() {
       window.removeEventListener('focusin', handleFocus);
     };
   }, []);
+
+  const isDev = import.meta.env.DEV;
+  // If in Dev and no mode is specified in command line, show bootloader
+  if (isDev && !appMode) {
+      return <DevBootloader />;
+  }
 
   if (!isDataLoaded) {
     return (

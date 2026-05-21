@@ -22,8 +22,21 @@ const store = new Store();
  */
 
 // Define paths for storing user data and assets.
+// Parse command line arguments
+const args = process.argv.slice(app.isPackaged ? 1 : 2);
+const modeArg = args.find(arg => arg.startsWith('--mode='))?.split('=')[1];
+const portArg = args.find(arg => arg.startsWith('--port='))?.split('=')[1];
+const apiPort = portArg ? parseInt(portArg) : 3000;
+
 // Switch to a more secure/stable directory on Windows (e.g., C:\ProgramData) to prevent crashes on first launch or user-specific permissions issues.
 let baseDataPath;
+let appName = 'whiz-pos';
+
+// Add suffix for instance isolation in development or specific modes
+if (modeArg) {
+    appName = `whiz-pos-${modeArg}`;
+}
+
 if (process.platform === 'win32') {
     // Safely get commonAppData or fallback to environment variable / hardcoded C:\ProgramData
     let commonAppData;
@@ -32,7 +45,7 @@ if (process.platform === 'win32') {
     } catch (e) {
         commonAppData = process.env.PROGRAMDATA || 'C:\\ProgramData';
     }
-    baseDataPath = path.join(commonAppData, 'whiz-pos');
+    baseDataPath = path.join(commonAppData, appName);
 
     // Override userData globally so internal modules use this path too
     try {
@@ -41,7 +54,14 @@ if (process.platform === 'win32') {
         // Ignore if we can't set it
     }
 } else {
-    baseDataPath = app.getPath('userData');
+    // On Mac/Linux, if mode is specified, we want to isolate the userData path too
+    if (modeArg) {
+        const homeDataPath = app.getPath('appData');
+        baseDataPath = path.join(homeDataPath, appName);
+        app.setPath('userData', baseDataPath);
+    } else {
+        baseDataPath = app.getPath('userData');
+    }
 }
 
 // Custom Logger Setup
@@ -952,9 +972,12 @@ function startApiServer() {
         }
     });
 
-    server = apiApp.listen(3000, '0.0.0.0', () => {
-        console.log('API server started on port 3000');
-        startUdpBroadcast();
+    server = apiApp.listen(apiPort, '0.0.0.0', () => {
+        console.log(`API server started on port ${apiPort}`);
+        // Only start broadcasting if mode is server or not specified (default)
+        if (!modeArg || modeArg === 'server') {
+            startUdpBroadcast();
+        }
     });
 
     apiApp.post('/api/register-outlet', (req, res) => {
@@ -1065,6 +1088,17 @@ app.whenReady().then(async () => {
       } catch (e) {
           return { success: false, error: e.message };
       }
+  });
+
+  ipcMain.handle('relaunch-with-mode', (event, mode) => {
+      console.log(`[Relaunch] Restarting app in ${mode} mode...`);
+
+      const port = mode === 'server' ? 3000 : 3001;
+
+      app.relaunch({
+          args: process.argv.slice(1).concat([`--mode=${mode}`, `--port=${port}`])
+      });
+      app.exit(0);
   });
 
   ipcMain.handle('auth-logout', async (event, token) => {
@@ -1257,6 +1291,10 @@ app.whenReady().then(async () => {
       return true;
   });
 
+  ipcMain.handle('get-app-mode', () => {
+      return modeArg || null;
+  });
+
   ipcMain.handle('get-discovered-servers', () => {
       return Array.from(discoveredServers.values());
   });
@@ -1325,7 +1363,8 @@ app.whenReady().then(async () => {
               for (const [id, outlet] of global.outletsMap.entries()) {
                   try {
                       console.log(`[Daemon] Pulling backup from outlet: ${outlet.name}`);
-                      const response = await fetch(`http://${outlet.ip}:3000/api/backup-raw`, {
+                    // Outlets run on port 3001 as per npm run dev-outlet / relaunch logic
+                    const response = await fetch(`http://${outlet.ip}:3001/api/backup-raw`, {
                           headers: { 'X-API-KEY': apiKey }
                       });
                       if (response.ok) {
@@ -1554,7 +1593,11 @@ app.whenReady().then(async () => {
    */
   ipcMain.on('print-receipt', async (event, transaction, businessSetup, isReprint = false) => {
       const htmlContent = await generateReceipt(transaction, businessSetup, isReprint);
-      printHtml(htmlContent);
+      const printOptions = {};
+      if (businessSetup.duplicateReceipts && !isReprint) {
+          printOptions.copies = 2;
+      }
+      printHtml(htmlContent, printOptions);
   });
 
   /**

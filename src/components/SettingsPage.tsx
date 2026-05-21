@@ -88,6 +88,7 @@ export default function SettingsPage() {
     autoLogoffEnabled: false,
     autoLogoffMinutes: 5,
     printerPaperWidth: 80,
+    duplicateReceipts: false,
     disableReceiptPrinting: false,
   });
 
@@ -122,6 +123,7 @@ export default function SettingsPage() {
         autoLogoffEnabled: businessSetup.autoLogoffEnabled || false,
         autoLogoffMinutes: businessSetup.autoLogoffMinutes || 5,
         printerPaperWidth: businessSetup.printerPaperWidth || 80,
+        duplicateReceipts: (businessSetup as any).duplicateReceipts || false,
         disableReceiptPrinting: (businessSetup as any).disableReceiptPrinting || false,
       });
     }
@@ -729,6 +731,26 @@ export default function SettingsPage() {
 
                     {!businessData.disableReceiptPrinting && (
                         <>
+                            <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg border border-gray-200">
+                                <div className='flex items-center'>
+                                    <Receipt className="w-5 h-5 mr-2 text-gray-600" />
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Duplicate Receipts</label>
+                                        <p className="text-xs text-gray-500">Print two copies of each receipt (Customer & Merchant)</p>
+                                    </div>
+                                </div>
+                                <button
+                                    onClick={() => {
+                                        const newVal = !businessData.duplicateReceipts;
+                                        setBusinessData(prev => ({ ...prev, duplicateReceipts: newVal }));
+                                        saveBusinessSetup({ ...businessSetup, ...businessData, duplicateReceipts: newVal, isSetup: true } as any);
+                                    }}
+                                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${businessData.duplicateReceipts ? 'bg-blue-600' : 'bg-gray-200'}`}
+                                >
+                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${businessData.duplicateReceipts ? 'translate-x-6' : 'translate-x-1'}`} />
+                                </button>
+                            </div>
+
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-2">Paper Width (mm)</label>
                                 <input

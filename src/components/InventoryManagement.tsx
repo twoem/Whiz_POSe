@@ -136,7 +136,7 @@ export default function InventoryManagement() {
                 updateProduct(productId, { stock: newStock });
 
                 try {
-                    await fetch(`http://${selectedOutlet.ip}:3000/api/sync_push`, {
+                    await fetch(`http://${selectedOutlet.ip}:3001/api/sync_push`, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -154,6 +154,28 @@ export default function InventoryManagement() {
         }
         setAdjustmentData({});
         alert("Adjustments pushed successfully.");
+    }
+  };
+
+  const syncNewProductToOutlet = async (product: Product) => {
+    if (businessSetup?.mode !== 'server' || !approvedOutlets.length) return;
+
+    for (const outlet of approvedOutlets) {
+        try {
+            await fetch(`http://${outlet.ip}:3001/api/sync_push`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-API-KEY': businessSetup?.apiKey || ''
+                },
+                body: JSON.stringify({
+                    type: 'new-product',
+                    data: product
+                })
+            });
+        } catch (e) {
+            console.error(`Failed to push new product to ${outlet.name}`, e);
+        }
     }
   };
 
