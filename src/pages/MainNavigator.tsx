@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { usePosStore } from '../store/posStore';
 import ProductGrid from '../components/ProductGrid';
 import OrderArea from '../components/OrderArea';
+import ServerDashboard from '../components/ServerDashboard';
 import ReportsPage from '../components/ReportsPage';
 import CreditCustomersPage from '../components/CreditCustomersPage';
 import DailyClosingScreen from '../components/DailyClosingScreen';
@@ -61,26 +62,30 @@ const MainNavigator = () => {
     <AppLayout>
       <Routes>
         <Route path="/" element={
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-[calc(100vh-theme(spacing.24))]">
-            {/*
-              Product Grid Container:
-              - overflow-y-auto: Allows scrolling within this column ONLY.
-              - h-full: Ensures it fills the calculated height.
-            */}
-            <div className="lg:col-span-2 h-full overflow-y-auto pr-2">
-              <ProductGrid />
-            </div>
+          businessSetup?.mode === 'server' ? (
+            <ServerDashboard />
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-[calc(100vh-theme(spacing.24))]">
+              {/*
+                Product Grid Container:
+                - overflow-y-auto: Allows scrolling within this column ONLY.
+                - h-full: Ensures it fills the calculated height.
+              */}
+              <div className="lg:col-span-2 h-full overflow-y-auto pr-2">
+                <ProductGrid />
+              </div>
 
-            {/*
-              Order Area Container:
-              - h-full: Fills height.
-              - overflow-hidden: Prevents outer scroll.
-              - The OrderArea component itself handles internal scrolling for items.
-            */}
-            <div className="lg:col-span-1 h-full overflow-hidden">
-              <OrderArea />
+              {/*
+                Order Area Container:
+                - h-full: Fills height.
+                - overflow-hidden: Prevents outer scroll.
+                - The OrderArea component itself handles internal scrolling for items.
+              */}
+              <div className="lg:col-span-1 h-full overflow-hidden">
+                <OrderArea />
+              </div>
             </div>
-          </div>
+          )
         } />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/customers" element={<CreditCustomersPage />} />

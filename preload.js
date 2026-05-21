@@ -110,6 +110,11 @@ contextBridge.exposeInMainWorld('electron', {
    */
   onNewMobileReceipt: (callback) => ipcRenderer.on('new-mobile-receipt', callback),
 
+  onSyncPushUpdate: (callback) => ipcRenderer.on('sync-push-update', callback),
+
+  onDiscoveredServers: (callback) => ipcRenderer.on('discovered-servers', callback),
+  onPendingOutletsUpdate: (callback) => ipcRenderer.on('pending-outlets-update', callback),
+
   /**
    * Saves printer settings.
    */
@@ -168,5 +173,13 @@ contextBridge.exposeInMainWorld('electron', {
       addUser: (userData) => ipcRenderer.invoke('user-add', userData),
       updateUser: (userId, updates) => ipcRenderer.invoke('user-update', userId, updates),
       deleteUser: (userId) => ipcRenderer.invoke('user-delete', userId)
-  }
+  },
+
+  devReset: () => ipcRenderer.invoke('dev-reset'),
+
+  startDiscovery: () => ipcRenderer.invoke('start-discovery'),
+  getDiscoveredServers: () => ipcRenderer.invoke('get-discovered-servers'),
+  approveOutlet: (outletId) => ipcRenderer.invoke('approve-outlet', outletId),
+  getPendingOutlets: () => ipcRenderer.invoke('get-pending-outlets'),
+  getApprovedOutlets: () => ipcRenderer.invoke('get-approved-outlets')
 });

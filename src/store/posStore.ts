@@ -64,6 +64,8 @@ declare global {
        */
       onNewMobileReceipt: (callback: (event: any, receipt: any) => void) => void;
 
+      onSyncPushUpdate: (callback: (event: any, payload: any) => void) => void;
+
       // Developer Tools
       getDeveloperConfig: () => Promise<{ developerPin: string | null; mongoUri: string; backOfficeUrl: string; backOfficeApiKey: string }>;
       saveDeveloperConfig: (config: { developerPin?: string; mongoUri?: string }) => Promise<{ success: boolean; error?: string }>;
@@ -89,6 +91,14 @@ declare global {
         updateUser: (userId: string, updates: any) => Promise<{ success: boolean; error?: string }>;
         deleteUser: (userId: string) => Promise<{ success: boolean; error?: string }>;
       };
+      devReset: () => Promise<{ success: boolean; error?: string }>;
+      startDiscovery: () => Promise<boolean>;
+      getDiscoveredServers: () => Promise<any[]>;
+      onDiscoveredServers: (callback: (event: any, servers: any[]) => void) => void;
+      onPendingOutletsUpdate: (callback: (event: any, outlets: any[]) => void) => void;
+      approveOutlet: (outletId: string) => Promise<{ success: boolean; error?: string }>;
+      getPendingOutlets: () => Promise<any[]>;
+      getApprovedOutlets: () => Promise<any[]>;
     };
   }
 }
@@ -174,6 +184,7 @@ export interface Transaction {
   cashier: string;
   creditCustomer?: string;
   status: 'completed' | 'pending' | 'refunded';
+  synced?: boolean;
 }
 
 export interface CreditSale {
@@ -280,6 +291,9 @@ export interface BusinessSetup {
   printerPaperWidth?: number; // Paper width in mm
   isSetup: boolean;
   isLoggedIn: boolean; // Added for login state
+  mode?: 'server' | 'outlet';
+  outletName?: string;
+  status?: 'pending' | 'approved';
   createdAt: string;
   servedByLabel: string;
   mpesaPaybill: string;
@@ -828,6 +842,12 @@ export const usePosStore = create<PosState>()(
       },
 
       reverseTransaction: (transactionId) => {
+         const state = get();
+         if (state.businessSetup?.mode === 'outlet') {
+             alert("Voiding transactions is forbidden on Outlet Terminals.");
+             return;
+         }
+
          set((state) => {
              const transaction = state.transactions.find(t => t.id === transactionId);
              if (!transaction) return {};
@@ -898,8 +918,13 @@ export const usePosStore = create<PosState>()(
       },
 
       saveTransaction: (transaction) => {
+        const state = get();
+        const updatedTransaction = {
+            ...transaction,
+            synced: state.businessSetup?.mode === 'server'
+        };
         set((state) => {
-          const updatedTransactions = [transaction, ...state.transactions];
+          const updatedTransactions = [updatedTransaction, ...state.transactions];
           saveDataToFile('transactions.json', updatedTransactions);
           return { transactions: updatedTransactions };
         });
@@ -1974,7 +1999,7 @@ export const usePosStore = create<PosState>()(
       finishSetup: async (businessData, adminUser) => {
         const fullBusinessData: BusinessSetup = {
           ...businessData,
-          receiptFooter: 'Developed and Managed by Whizpoint Solutions\nContact: 0740-841-168',
+          receiptFooter: 'WhizPOS - Managed by Whizpoint Solutions\nsupport@whizpoint.app | https://pos.whizpoint.app',
           printerType: businessData.printerType || 'thermal', // Default to thermal
           createdAt: new Date().toISOString(),
         };
@@ -2060,6 +2085,32 @@ export const usePosStore = create<PosState>()(
 
       pushDataToServer: async () => {
         const state = get();
+
+        if (state.businessSetup?.mode === 'outlet') {
+            const unsynced = state.transactions.filter(t => !t.synced);
+            if (unsynced.length === 0) return;
+
+            try {
+                const response = await fetch(`${state.businessSetup.apiUrl}/api/sync`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${state.businessSetup.apiKey}`
+                    },
+                    body: JSON.stringify(unsynced.map(t => ({ type: 'new-transaction', data: t })))
+                });
+
+                if (response.ok) {
+                    const updatedTransactions = state.transactions.map(t => ({ ...t, synced: true }));
+                    set({ transactions: updatedTransactions });
+                    saveDataToFile('transactions.json', updatedTransactions);
+                }
+            } catch (e) {
+                console.error("Outlet push failed", e);
+            }
+            return;
+        }
+
         // Use backOfficeUrl if available, fallback to apiUrl (legacy)
         let rawUrl = state.businessSetup?.backOfficeUrl || state.businessSetup?.apiUrl;
         const apiKey = state.businessSetup?.backOfficeApiKey || state.businessSetup?.apiKey;

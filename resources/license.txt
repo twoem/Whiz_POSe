@@ -24,6 +24,6 @@ In no event shall Whizpoint Solutions be liable for any financial loss, business
 This license is effective until terminated. We reserve the right to terminate your access if you violate these terms. Upon termination, you must cease all use of the software and delete all copies.
 
 Contact Support
-Phone: 0740-841-168
-Email: whiz.techke@gmail.com
+Email: support@whizpoint.app
+Website: https://pos.whizpoint.app
 Made by Whizpoint Solutions

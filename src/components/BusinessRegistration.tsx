@@ -14,6 +14,7 @@ import setupBg from '../assets/setup_install_bg.png';
 
 const steps = [
   { id: 'welcome', title: 'Welcome' },
+  { id: 'modeSelection', title: 'App Mode' },
   { id: 'businessName', title: 'Business Name' },
   { id: 'ownerName', title: 'Owner Name' },
   { id: 'contact', title: 'Contact Info' },
@@ -26,9 +27,23 @@ const steps = [
 
 export default function BusinessRegistration() {
   const [currentStep, setCurrentStep] = useState(0);
-  const { finishSetup, users, saveBusinessSetup } = usePosStore();
+  const { finishSetup, users, saveBusinessSetup, businessSetup } = usePosStore();
+
+  const [discoveredServers, setDiscoveredServers] = useState<any[]>([]);
+  const [selectedServer, setSelectedServer] = useState<any>(null);
+
+  useEffect(() => {
+    if (window.electron && window.electron.onDiscoveredServers) {
+        window.electron.onDiscoveredServers((event, servers) => {
+            setDiscoveredServers(servers);
+        });
+        window.electron.startDiscovery();
+    }
+  }, []);
 
   const [formData, setFormData] = useState({
+    mode: 'server' as 'server' | 'outlet',
+    outletName: '',
     businessName: '',
     ownerName: '',
     email: '',
@@ -39,7 +54,8 @@ export default function BusinessRegistration() {
     mpesaTill: '',
     mpesaAccountNumber: '',
     pin: '',
-    confirmPin: ''
+    confirmPin: '',
+    apiUrl: '',
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -133,6 +149,10 @@ export default function BusinessRegistration() {
       isSetup: true,
       isLoggedIn: false,
       printerType: 'thermal' as const,
+      mode: formData.mode,
+      outletName: formData.mode === 'outlet' ? formData.outletName : 'Main Server',
+      status: formData.mode === 'outlet' ? 'pending' : 'approved',
+      apiUrl: formData.mode === 'outlet' ? formData.apiUrl : '',
     };
 
     const adminUser = {
@@ -143,6 +163,17 @@ export default function BusinessRegistration() {
     };
 
     try {
+      if (formData.mode === 'outlet') {
+        // Handshake
+        const response = await fetch(`${formData.apiUrl}/api/register-outlet`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ outletName: formData.outletName })
+        });
+        const result = await response.json();
+        // businessData.status is already 'pending'
+      }
+
       await finishSetup(businessData, adminUser);
       soundManager.playSuccess();
       setIsFinished(true);
@@ -199,6 +230,21 @@ export default function BusinessRegistration() {
   };
 
   const renderStep = () => {
+    if (businessSetup?.status === 'pending') {
+      return (
+        <motion.div key="pending" variants={stepVariants} initial="enter" animate="center" exit="exit" className="text-center space-y-6">
+          <div className="w-24 h-24 bg-orange-500/20 rounded-full flex items-center justify-center mx-auto mb-8 animate-pulse">
+            <Clock className="w-12 h-12 text-orange-400" />
+          </div>
+          <h1 className="text-4xl font-bold text-white">Pending Server Approval...</h1>
+          <p className="text-xl text-blue-100">Waiting for the Main Server to approve this Outlet: <span className="font-bold text-white">{businessSetup.outletName}</span></p>
+          <div className="bg-white/10 rounded-2xl p-6 mt-8 border border-white/20 backdrop-blur-md">
+            <p className="text-white/60 text-sm">Once approved, this terminal will automatically sync and take you to the login screen.</p>
+          </div>
+        </motion.div>
+      );
+    }
+
     switch (steps[currentStep].id) {
       case 'welcome':
         return (
@@ -225,6 +271,108 @@ export default function BusinessRegistration() {
               >
                 <Navigation className="w-6 h-6" />
                 2. Begin Registration
+              </button>
+            </div>
+          </motion.div>
+        );
+
+      case 'modeSelection':
+        return (
+          <motion.div key="modeSelection" variants={stepVariants} initial="enter" animate="center" exit="exit" className="space-y-6">
+            <div className="flex items-center space-x-4 mb-8">
+              <div className="p-3 bg-blue-500/20 rounded-xl">
+                <Monitor className="w-8 h-8 text-blue-400" />
+              </div>
+              <h2 className="text-3xl font-bold text-white">Choose App Mode</h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <button
+                onClick={() => handleInputChange('mode', 'server')}
+                className={`p-6 rounded-2xl border-2 transition-all text-left ${
+                  formData.mode === 'server'
+                  ? 'border-blue-500 bg-blue-500/20 text-white'
+                  : 'border-white/10 bg-white/5 text-white/60 hover:border-white/30'
+                }`}
+              >
+                <Database className="w-8 h-8 mb-4" />
+                <div className="text-xl font-bold mb-2">Main Server (Hub)</div>
+                <p className="text-sm opacity-80">Central management, inventory orchestration, and staff control.</p>
+              </button>
+
+              <button
+                onClick={() => handleInputChange('mode', 'outlet')}
+                className={`p-6 rounded-2xl border-2 transition-all text-left ${
+                  formData.mode === 'outlet'
+                  ? 'border-blue-500 bg-blue-500/20 text-white'
+                  : 'border-white/10 bg-white/5 text-white/60 hover:border-white/30'
+                }`}
+              >
+                <Smartphone className="w-8 h-8 mb-4" />
+                <div className="text-xl font-bold mb-2">Outlet Terminal</div>
+                <p className="text-sm opacity-80">Sales execution terminal. Simplified interface for cashiers.</p>
+              </button>
+            </div>
+
+            {formData.mode === 'outlet' && (
+              <div className="mt-6 space-y-4 animate-in fade-in slide-in-from-top-2">
+                <div>
+                  <label className="block text-sm font-medium text-white/60 mb-2">Outlet Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Westlands Branch"
+                    value={formData.outletName}
+                    onChange={(e) => handleInputChange('outletName', e.target.value)}
+                    className="w-full bg-white/10 border border-white/20 rounded-2xl p-4 text-xl text-white placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-blue-500 backdrop-blur-md"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-white/60 mb-2">Select Server</label>
+                  <div className="space-y-2 max-h-40 overflow-y-auto pr-2 custom-scrollbar">
+                    {discoveredServers.length === 0 ? (
+                      <p className="text-sm text-white/40 italic">Searching for servers...</p>
+                    ) : (
+                      discoveredServers.map(server => (
+                        <button
+                          key={server.ip}
+                          onClick={() => setSelectedServer(server)}
+                          className={`w-full p-4 rounded-xl border text-left transition-all ${
+                            selectedServer?.ip === server.ip
+                            ? 'border-blue-500 bg-blue-500/20 text-white'
+                            : 'border-white/10 bg-white/5 text-white/60 hover:border-white/30'
+                          }`}
+                        >
+                          <div className="font-bold">{server.name}</div>
+                          <div className="text-xs opacity-60">{server.ip}:{server.port}</div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-between pt-8">
+              <button onClick={handleBack} className="text-white/60 hover:text-white font-medium flex items-center space-x-1">
+                <ChevronLeft className="w-5 h-5" />
+                <span>Back</span>
+              </button>
+              <button
+                disabled={formData.mode === 'outlet' && (!formData.outletName || !selectedServer)}
+                onClick={() => {
+                  if (formData.mode === 'outlet' && selectedServer) {
+                    setFormData(prev => ({
+                      ...prev,
+                      apiUrl: `http://${selectedServer.ip}:${selectedServer.port}`
+                    }));
+                  }
+                  handleNext();
+                }}
+                className="bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white px-8 py-4 rounded-xl font-bold flex items-center space-x-2 transition-all"
+              >
+                <span>Continue</span>
+                <ChevronRight className="w-5 h-5" />
               </button>
             </div>
           </motion.div>
