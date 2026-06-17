@@ -1,7 +1,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { usePosStore } from '../store/posStore';
-import { Store, Coffee, BarChart3, Users, Calendar, Settings, DollarSign, Database, Package, Gift, Camera, Activity, Building2, UserCheck, Printer, Smartphone, Maximize, Wrench, FileText } from 'lucide-react';
+import { Store, Coffee, BarChart3, Users, Calendar, Settings, DollarSign, Database, Package, Gift, Camera, Activity, Building2, UserCheck, Printer, Smartphone, Maximize, Wrench, FileText, LayoutDashboard } from 'lucide-react';
 
 /**
  * Helper component to group navigation links with a title.
@@ -33,6 +33,8 @@ const Navigation = () => {
 
   const userRole = currentCashier?.role;
   const isAdminOrManager = userRole === 'admin' || userRole === 'manager';
+  const isOutlet = businessSetup?.mode === 'outlet';
+  const isServer = businessSetup?.mode === 'server';
 
   /**
    * Computes class names for navigation links.
@@ -66,11 +68,17 @@ const Navigation = () => {
         </div>
       </div>
       <nav className="p-4 space-y-4 flex-1 overflow-y-auto">
-        <NavGroup title="Point of Sale">
+        <NavGroup title={isServer ? "Management" : "Point of Sale"}>
           <NavLink to="/" className={navLinkClasses}>
-            <Coffee className="w-5 h-5" />
-            <span>POS</span>
+            {isServer ? <LayoutDashboard className="w-5 h-5" /> : <Coffee className="w-5 h-5" />}
+            <span>{isServer ? "Hub Overview" : "POS"}</span>
           </NavLink>
+          {isServer && (
+            <NavLink to="/pos" className={navLinkClasses}>
+              <Coffee className="w-5 h-5" />
+              <span>POS Terminal</span>
+            </NavLink>
+          )}
           <NavLink to="/mobile-receipts" className={navLinkClasses}>
             <Smartphone className="w-5 h-5" />
             <span>Mobile Receipts</span>
@@ -123,29 +131,33 @@ const Navigation = () => {
           </NavLink>
         </NavGroup>
 
-        {isAdminOrManager && (
+        {isAdminOrManager && !isOutlet && (
           <NavGroup title="Inventory">
             <NavLink to="/inventory" className={navLinkClasses}>
               <Package className="w-5 h-5" />
-              <span>Inventory Management</span>
+              <span>{isServer ? "Master Catalog" : "Inventory Management"}</span>
             </NavLink>
           </NavGroup>
         )}
 
         {isAdminOrManager && (
           <NavGroup title="Administration">
-            <NavLink to="/sync" className={navLinkClasses}>
-              <Database className="w-5 h-5" />
-              <span>Sync</span>
-            </NavLink>
+            {!isOutlet && (
+              <NavLink to="/sync" className={navLinkClasses}>
+                <Database className="w-5 h-5" />
+                <span>Sync</span>
+              </NavLink>
+            )}
             <NavLink to="/manage" className={navLinkClasses}>
               <Settings className="w-5 h-5" />
               <span>Settings</span>
             </NavLink>
-            <NavLink to="/users" className={navLinkClasses}>
-              <UserCheck className="w-5 h-5" />
-              <span>Users</span>
-            </NavLink>
+            {!isOutlet && (
+              <NavLink to="/users" className={navLinkClasses}>
+                <UserCheck className="w-5 h-5" />
+                <span>{isServer ? "User Directory" : "Users"}</span>
+              </NavLink>
+            )}
           </NavGroup>
         )}
 

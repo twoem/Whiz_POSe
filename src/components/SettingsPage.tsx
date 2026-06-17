@@ -88,6 +88,7 @@ export default function SettingsPage() {
     autoLogoffEnabled: false,
     autoLogoffMinutes: 5,
     printerPaperWidth: 80,
+    duplicateReceipts: false,
     disableReceiptPrinting: false,
   });
 
@@ -122,6 +123,7 @@ export default function SettingsPage() {
         autoLogoffEnabled: businessSetup.autoLogoffEnabled || false,
         autoLogoffMinutes: businessSetup.autoLogoffMinutes || 5,
         printerPaperWidth: businessSetup.printerPaperWidth || 80,
+        duplicateReceipts: (businessSetup as any).duplicateReceipts || false,
         disableReceiptPrinting: (businessSetup as any).disableReceiptPrinting || false,
       });
     }
@@ -558,6 +560,13 @@ export default function SettingsPage() {
                     Manage storage and optimize performance by archiving old data.
                 </p>
 
+                {businessSetup?.mode === 'outlet' ? (
+                  <div className="p-6 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center text-slate-500">
+                    <Database className="w-12 h-12 mx-auto mb-4 opacity-20" />
+                    <p>Data management and manual backups are handled by the Main Server.</p>
+                  </div>
+                ) : (
+                  <>
                 <div className="bg-red-50 border border-red-200 rounded-lg p-6 max-w-xl mb-6">
                     <h3 className="font-bold text-red-800 mb-2">Archive Old Receipts (Preserve Stats)</h3>
                     <p className="text-sm text-red-700 mb-4">
@@ -629,6 +638,8 @@ export default function SettingsPage() {
                         Delete Specific Range
                     </button>
                 </div>
+                </>
+                )}
             </div>
         )}
 
@@ -720,6 +731,26 @@ export default function SettingsPage() {
 
                     {!businessData.disableReceiptPrinting && (
                         <>
+                            <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg border border-gray-200">
+                                <div className='flex items-center'>
+                                    <Receipt className="w-5 h-5 mr-2 text-gray-600" />
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Duplicate Receipts</label>
+                                        <p className="text-xs text-gray-500">Print two copies of each receipt (Customer & Merchant)</p>
+                                    </div>
+                                </div>
+                                <button
+                                    onClick={() => {
+                                        const newVal = !businessData.duplicateReceipts;
+                                        setBusinessData(prev => ({ ...prev, duplicateReceipts: newVal }));
+                                        saveBusinessSetup({ ...businessSetup, ...businessData, duplicateReceipts: newVal, isSetup: true } as any);
+                                    }}
+                                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${businessData.duplicateReceipts ? 'bg-blue-600' : 'bg-gray-200'}`}
+                                >
+                                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${businessData.duplicateReceipts ? 'translate-x-6' : 'translate-x-1'}`} />
+                                </button>
+                            </div>
+
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-2">Paper Width (mm)</label>
                                 <input
@@ -804,6 +835,31 @@ export default function SettingsPage() {
                     <p className="text-xs text-gray-500 mt-4 text-center">
                         The application automatically checks for updates in the background every hour.
                     </p>
+                </div>
+
+                <div className="mt-12 pt-12 border-t border-gray-200">
+                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-6 max-w-xl">
+                        <div className="flex items-center gap-2 mb-2">
+                            <AlertTriangle className="w-5 h-5 text-orange-700" />
+                            <h3 className="font-bold text-orange-800">Developer Tools</h3>
+                        </div>
+                        <p className="text-sm text-orange-700 mb-4">
+                            Wipe all local configuration, discovery cache, and databases. This will restart the application in a "first-run" state.
+                        </p>
+                        <button
+                            onClick={() => {
+                                if (confirm("DANGER: This will PERMANENTLY DELETE all local data and settings. Are you absolutely sure?")) {
+                                    if (window.electron && window.electron.devReset) {
+                                        window.electron.devReset();
+                                    }
+                                }
+                            }}
+                            className="w-full flex items-center justify-center bg-orange-600 hover:bg-orange-700 text-white px-6 py-3 rounded-lg shadow-sm transition-colors"
+                        >
+                            <RefreshCw className="w-5 h-5 mr-2" />
+                            Dev Reset (Wipe Everything)
+                        </button>
+                    </div>
                 </div>
             </div>
         )}

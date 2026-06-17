@@ -10,6 +10,7 @@ import OnScreenKeyboard from './components/OnScreenKeyboard';
 import ChangelogModal from './components/ChangelogModal';
 import ErrorBoundary from './components/ErrorBoundary';
 import AutoLogoutModal from './components/AutoLogoutModal';
+import DevBootloader from './components/DevBootloader';
 import { useEffect, useRef, useState } from 'react';
 import { useAutoLogout } from './hooks/useAutoLogout';
 import { CheckCircle2 } from 'lucide-react';
@@ -31,6 +32,13 @@ function App() {
   }));
 
   const [showChangelog, setShowChangelog] = useState(false);
+  const [appMode, setAppMode] = useState<'server' | 'outlet' | null>(null);
+
+  useEffect(() => {
+    if (window.electron && window.electron.getAppMode) {
+        window.electron.getAppMode().then(setAppMode);
+    }
+  }, []);
 
   useEffect(() => {
     const lastVersion = localStorage.getItem('last_seen_version');
@@ -81,11 +89,59 @@ function App() {
             console.log('Received new mobile receipt:', receipt);
             usePosStore.getState().addMobileReceipt(receipt);
         });
+        window.electron.onSyncPushUpdate((event, payload) => {
+            console.log('Received sync push update:', payload);
+            const { type, data } = payload;
+            if (type === 'inventory-adjustment') {
+                usePosStore.getState().updateProduct(data.id, { stock: data.stock });
+            } else if (type === 'new-product') {
+                usePosStore.getState().addProduct(data);
+            }
+        });
     }
   }, []);
 
-  // Periodic Sync (Every 10 seconds)
+  // Poll for approval if pending
   useEffect(() => {
+    if (businessSetup?.status === 'pending' && businessSetup.apiUrl) {
+        const interval = setInterval(async () => {
+            try {
+                // We need a stable ID for the outlet to check approval.
+                // Re-calculating it here (risky if logic drifts) or storing it in setup.
+                // Let's assume we can use md5(outletName + ip) or just a stored outletId.
+                // For now, let's use the outletName as a key or store a generated ID.
+
+                // Let's just poll a general "check" endpoint or use the outletName.
+                const response = await fetch(`${businessSetup.apiUrl}/api/register-outlet`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ outletName: businessSetup.outletName })
+                });
+                const result = await response.json();
+
+                if (result.status === 'approved') {
+                    usePosStore.getState().saveBusinessSetup({
+                        ...businessSetup,
+                        status: 'approved',
+                        apiKey: result.apiKey, // Main Server's API Key for future requests
+                        isLoggedIn: false
+                    });
+                    // Trigger full sync
+                    usePosStore.getState().syncFromServer();
+                }
+            } catch (e) {
+                console.error("Approval poll failed", e);
+            }
+        }, 5000);
+        return () => clearInterval(interval);
+    }
+  }, [businessSetup?.status, businessSetup?.apiUrl, businessSetup?.outletName]);
+
+  // Periodic Sync (10s for Server, 30s for Outlet)
+  useEffect(() => {
+    const isOutlet = usePosStore.getState().businessSetup?.mode === 'outlet';
+    const intervalTime = isOutlet ? 30000 : 10000;
+
     const syncInterval = setInterval(() => {
       const state = usePosStore.getState();
       const apiUrl = state.businessSetup?.apiUrl || state.businessSetup?.backOfficeUrl;
@@ -95,11 +151,11 @@ function App() {
         // 1. Push Pending Changes / Full Sync
         // We use pushDataToServer() because it handles Direct DB Push (Full State Sync) if configured,
         // which is more robust than just processing the queue, ensuring mobile data is always propagated.
-        console.log('Auto-sync: Pushing data to server...');
+        console.log(`Auto-sync (${isOutlet ? 'Outlet' : 'Server'}): Pushing data to server...`);
         state.pushDataToServer();
 
         // 2. Pull updates from server
-        console.log('Auto-sync: Fetching updates from server (PULL)...');
+        console.log(`Auto-sync (${isOutlet ? 'Outlet' : 'Server'}): Fetching updates from server (PULL)...`);
         state.syncFromServer();
       } else {
         // Debug log to help diagnose why sync isn't running
@@ -107,7 +163,7 @@ function App() {
         else if (!apiUrl) console.log('Auto-sync skipped: No API URL configured');
         else if (!apiKey) console.log('Auto-sync skipped: No API Key');
       }
-    }, 10000);
+    }, intervalTime);
 
     return () => clearInterval(syncInterval);
   }, []);
@@ -130,6 +186,12 @@ function App() {
     };
   }, []);
 
+  const isDev = import.meta.env.DEV;
+  // If in Dev and no mode is specified in command line, show bootloader
+  if (isDev && !appMode) {
+      return <DevBootloader />;
+  }
+
   if (!isDataLoaded) {
     return (
       <div className="min-h-screen bg-gray-100 flex items-center justify-center">
@@ -141,7 +203,7 @@ function App() {
     );
   }
 
-  if (!businessSetup || !businessSetup.isSetup) {
+  if (!businessSetup || !businessSetup.isSetup || businessSetup.status === 'pending') {
     return <BusinessRegistrationPage />;
   }
 

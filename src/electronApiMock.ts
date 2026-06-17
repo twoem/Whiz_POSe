@@ -95,6 +95,74 @@ export const setupElectronMock = () => {
       saveDeveloperConfig: async (config) => {
           console.log('[Mock] saveDeveloperConfig:', config);
           return { success: true };
+      },
+      auth: {
+          login: async (userId, pin, deviceId) => {
+              console.log('[Mock] login:', { userId, pin, deviceId });
+              return { success: true, token: 'mock-token', user: { id: userId, name: userId, role: 'admin' } };
+          },
+          logout: async (token) => {
+              console.log('[Mock] logout:', token);
+              return { success: true };
+          },
+          verify: async (token) => {
+              console.log('[Mock] verify:', token);
+              return { success: true, user: { id: 'USR123', name: 'Mock Admin', role: 'admin' } };
+          }
+      },
+      userManagement: {
+          addUser: async (userData) => {
+              console.log('[Mock] addUser:', userData);
+              return { success: true };
+          },
+          updateUser: async (userId, updates) => {
+              console.log('[Mock] updateUser:', { userId, updates });
+              return { success: true };
+          },
+          deleteUser: async (userId) => {
+              console.log('[Mock] deleteUser:', userId);
+              return { success: true };
+          }
+      },
+      devReset: async () => {
+          console.log('[Mock] devReset');
+          return { success: true };
+      },
+      startDiscovery: async () => {
+          console.log('[Mock] startDiscovery');
+          return true;
+      },
+      getDiscoveredServers: async () => {
+          console.log('[Mock] getDiscoveredServers');
+          return [];
+      },
+      onDiscoveredServers: (callback) => {
+          console.log('[Mock] onDiscoveredServers listener registered');
+      },
+      onPendingOutletsUpdate: (callback) => {
+          console.log('[Mock] onPendingOutletsUpdate listener registered');
+      },
+      onSyncPushUpdate: (callback) => {
+          console.log('[Mock] onSyncPushUpdate listener registered');
+      },
+      approveOutlet: async (outletId) => {
+          console.log('[Mock] approveOutlet:', outletId);
+          return { success: true };
+      },
+      getPendingOutlets: async () => {
+          console.log('[Mock] getPendingOutlets');
+          return [];
+      },
+      getApprovedOutlets: async () => {
+          console.log('[Mock] getApprovedOutlets');
+          return [];
+      },
+      relaunchWithMode: async (mode) => {
+          console.log('[Mock] relaunchWithMode:', mode);
+      },
+      getAppMode: async () => {
+          console.log('[Mock] getAppMode');
+          return null;
       }
     };
   }

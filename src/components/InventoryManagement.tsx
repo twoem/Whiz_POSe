@@ -1,15 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { usePosStore } from '../store/posStore';
 import { Product } from '../types';
-import { Package, AlertTriangle, TrendingUp, TrendingDown, Plus, Edit2, Trash2, Search, Filter, ClipboardCheck, X } from 'lucide-react';
+import { Package, AlertTriangle, TrendingUp, TrendingDown, Plus, Edit2, Trash2, Search, Filter, ClipboardCheck, X, Smartphone } from 'lucide-react';
 import cartPlaceholder from '../assets/cart.png';
 
 export default function InventoryManagement() {
-  const { products, updateProduct, addProduct, deleteProduct, categories: storeCategories } = usePosStore();
+  const { products, updateProduct, addProduct, deleteProduct, categories: storeCategories, businessSetup } = usePosStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isReconcileMode, setIsReconcileMode] = useState(false);
+  const [isOutletAdjustmentMode, setIsOutletAdjustmentMode] = useState(false);
+  const [approvedOutlets, setApprovedOutlets] = useState<any[]>([]);
+  const [selectedOutlet, setSelectedOutlet] = useState<any>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [formData, setFormData] = useState({
     name: '',
@@ -23,9 +26,16 @@ export default function InventoryManagement() {
 
   // State for Reconciliation
   const [reconciliationData, setReconciliationData] = useState<{ [id: number]: number }>({});
+  const [adjustmentData, setAdjustmentData] = useState<{ [id: number]: string }>({});
 
   const categories = ['all', ...new Set([...storeCategories, ...products.map(p => p.category)])];
   const productNames = [...new Set(products.map(p => p.name).filter(Boolean))];
+
+  useEffect(() => {
+    if (businessSetup?.mode === 'server' && window.electron) {
+        window.electron.getApprovedOutlets().then(setApprovedOutlets);
+    }
+  }, [businessSetup?.mode]);
 
   const filteredProducts = products.filter(product => {
     const matchesSearch = (product.name || '').toLowerCase().includes((searchTerm || '').toLowerCase());
@@ -105,6 +115,70 @@ export default function InventoryManagement() {
     updateProduct(product.id, { available: !product.available });
   };
 
+  const handleAdjustmentChange = (productId: number, value: string) => {
+    setAdjustmentData(prev => ({ ...prev, [productId]: value }));
+  };
+
+  const submitAdjustments = async () => {
+    if (!selectedOutlet) return;
+
+    const updates = Object.entries(adjustmentData).filter(([_, val]) => val !== '' && val !== '0');
+    if (updates.length === 0) return;
+
+    if (confirm(`Apply ${updates.length} adjustments to ${selectedOutlet.name}?`)) {
+        for (const [id, val] of updates) {
+            const productId = parseInt(id);
+            const product = products.find(p => p.id === productId);
+            if (product) {
+                const adjustment = parseInt(val);
+                const newStock = Math.max(0, (product.stock || 0) + adjustment);
+
+                updateProduct(productId, { stock: newStock });
+
+                try {
+                    await fetch(`http://${selectedOutlet.ip}:3001/api/sync_push`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-API-KEY': businessSetup?.apiKey || ''
+                        },
+                        body: JSON.stringify({
+                            type: 'inventory-adjustment',
+                            data: { id: productId, stock: newStock }
+                        })
+                    });
+                } catch (e) {
+                    console.error(`Failed to push adjustment to ${selectedOutlet.name}`, e);
+                }
+            }
+        }
+        setAdjustmentData({});
+        alert("Adjustments pushed successfully.");
+    }
+  };
+
+  const syncNewProductToOutlet = async (product: Product) => {
+    if (businessSetup?.mode !== 'server' || !approvedOutlets.length) return;
+
+    for (const outlet of approvedOutlets) {
+        try {
+            await fetch(`http://${outlet.ip}:3001/api/sync_push`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-API-KEY': businessSetup?.apiKey || ''
+                },
+                body: JSON.stringify({
+                    type: 'new-product',
+                    data: product
+                })
+            });
+        } catch (e) {
+            console.error(`Failed to push new product to ${outlet.name}`, e);
+        }
+    }
+  };
+
   // Reconciliation Logic
   const handleReconcileChange = (productId: number, value: string) => {
       const count = parseInt(value);
@@ -147,8 +221,27 @@ export default function InventoryManagement() {
               </div>
             </div>
             <div className="flex space-x-3">
+                {businessSetup?.mode === 'server' && (
+                    <button
+                        onClick={() => {
+                            setIsOutletAdjustmentMode(!isOutletAdjustmentMode);
+                            setIsReconcileMode(false);
+                        }}
+                        className={`px-6 py-3 rounded-lg flex items-center space-x-2 transition-colors ${
+                            isOutletAdjustmentMode
+                            ? 'bg-blue-100 text-blue-800 hover:bg-blue-200'
+                            : 'bg-blue-600 text-white hover:bg-blue-700'
+                        }`}
+                    >
+                        <Smartphone className="w-5 h-5" />
+                        <span>{isOutletAdjustmentMode ? 'Exit Outlet Mode' : 'Outlet Adjustments'}</span>
+                    </button>
+                )}
                 <button
-                    onClick={() => setIsReconcileMode(!isReconcileMode)}
+                    onClick={() => {
+                        setIsReconcileMode(!isReconcileMode);
+                        setIsOutletAdjustmentMode(false);
+                    }}
                     className={`px-6 py-3 rounded-lg flex items-center space-x-2 transition-colors ${
                         isReconcileMode
                         ? 'bg-purple-100 text-purple-800 hover:bg-purple-200'
@@ -171,8 +264,8 @@ export default function InventoryManagement() {
           </div>
         </div>
 
-        {/* Summary Cards (Hidden in Reconciliation Mode to focus) */}
-        {!isReconcileMode && (
+        {/* Summary Cards (Hidden in Reconciliation/Outlet Mode to focus) */}
+        {!isReconcileMode && !isOutletAdjustmentMode && (
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
             <div className="bg-white rounded-lg shadow-sm p-6">
                 <div className="flex items-center justify-between">
@@ -217,7 +310,7 @@ export default function InventoryManagement() {
         )}
 
         {/* Alerts */}
-        {!isReconcileMode && (lowStockProducts.length > 0 || outOfStockProducts.length > 0) && (
+        {!isReconcileMode && !isOutletAdjustmentMode && (lowStockProducts.length > 0 || outOfStockProducts.length > 0) && (
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 mb-6">
             <h3 className="text-lg font-semibold text-yellow-800 mb-4">Stock Alerts</h3>
             {outOfStockProducts.length > 0 && (
@@ -314,6 +407,52 @@ export default function InventoryManagement() {
             </div>
         )}
 
+        {/* Outlet Adjustment Actions */}
+        {isOutletAdjustmentMode && (
+            <div className="bg-blue-50 p-6 rounded-lg mb-6 border border-blue-200 space-y-4">
+                <div className="flex justify-between items-center">
+                    <div>
+                        <h3 className="font-bold text-blue-900 text-lg">Outlet Stock Orchestration</h3>
+                        <p className="text-sm text-blue-700">Select an outlet and input relative adjustments (e.g., +5, -3).</p>
+                    </div>
+                    <div className="flex space-x-3">
+                        <button
+                            onClick={() => { setAdjustmentData({}); setIsOutletAdjustmentMode(false); }}
+                            className="px-4 py-2 text-gray-700 hover:bg-gray-200 rounded-lg"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            disabled={!selectedOutlet}
+                            onClick={submitAdjustments}
+                            className="px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-bold disabled:opacity-50"
+                        >
+                            Push Adjustments
+                        </button>
+                    </div>
+                </div>
+
+                <div className="flex gap-2 overflow-x-auto pb-2 custom-scrollbar">
+                    {approvedOutlets.map(outlet => (
+                        <button
+                            key={outlet.id}
+                            onClick={() => setSelectedOutlet(outlet)}
+                            className={`px-4 py-2 rounded-xl border whitespace-nowrap transition-all ${
+                                selectedOutlet?.id === outlet.id
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-md'
+                                : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300'
+                            }`}
+                        >
+                            {outlet.name}
+                        </button>
+                    ))}
+                    {approvedOutlets.length === 0 && (
+                        <p className="text-sm text-blue-600 italic">No approved outlets found. Please approve outlets in the Management Hub first.</p>
+                    )}
+                </div>
+            </div>
+        )}
+
         {/* Products Table */}
         <div className="bg-white rounded-lg shadow-sm overflow-hidden">
           <div className="p-6 border-b border-gray-200">
@@ -325,12 +464,19 @@ export default function InventoryManagement() {
                 <tr>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Product</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
-                  {!isReconcileMode && <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Price</th>}
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">System Stock</th>
+                  {!isReconcileMode && !isOutletAdjustmentMode && <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Price</th>}
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    {isOutletAdjustmentMode ? 'Master Stock' : 'System Stock'}
+                  </th>
                   {isReconcileMode ? (
                       <>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Physical Count</th>
                         <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Variance</th>
+                      </>
+                  ) : isOutletAdjustmentMode ? (
+                      <>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Adjustment (+/-)</th>
+                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">New Outlet Total</th>
                       </>
                   ) : (
                       <>
@@ -362,15 +508,15 @@ export default function InventoryManagement() {
                         {product.category}
                       </span>
                     </td>
-                    {!isReconcileMode && (
+                    {!isReconcileMode && !isOutletAdjustmentMode && (
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                         KES {product.price.toFixed(2)}
                         </td>
                     )}
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span className={`text-sm font-medium ${
-                        !isReconcileMode && product.stock === 0 ? 'text-red-600' :
-                        !isReconcileMode && product.stock <= (product.minStock || 10) ? 'text-orange-600' :
+                        !isReconcileMode && !isOutletAdjustmentMode && product.stock === 0 ? 'text-red-600' :
+                        !isReconcileMode && !isOutletAdjustmentMode && product.stock <= (product.minStock || 10) ? 'text-orange-600' :
                         'text-gray-900'
                       }`}>
                         {product.stock || 0}
@@ -397,6 +543,27 @@ export default function InventoryManagement() {
                                     </span>
                                 ) : (
                                     <span className="text-gray-400">-</span>
+                                )}
+                            </td>
+                        </>
+                    ) : isOutletAdjustmentMode ? (
+                        <>
+                            <td className="px-6 py-4 whitespace-nowrap">
+                                <input
+                                    type="text"
+                                    placeholder="+X or -X"
+                                    className="w-24 p-2 border rounded focus:ring-2 focus:ring-blue-500"
+                                    value={adjustmentData[product.id] || ''}
+                                    onChange={(e) => handleAdjustmentChange(product.id, e.target.value)}
+                                />
+                            </td>
+                            <td className="px-6 py-4 whitespace-nowrap font-bold">
+                                {adjustmentData[product.id] ? (
+                                    <span className="text-blue-600">
+                                        {(product.stock || 0) + (parseInt(adjustmentData[product.id]) || 0)}
+                                    </span>
+                                ) : (
+                                    <span className="text-gray-400">{(product.stock || 0)}</span>
                                 )}
                             </td>
                         </>

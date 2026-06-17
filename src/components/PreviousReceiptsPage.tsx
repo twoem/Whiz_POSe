@@ -27,6 +27,10 @@ const PreviousReceiptsPage: React.FC = () => {
   };
 
   const handleReverse = (transactionId: string) => {
+    if (usePosStore.getState().businessSetup?.mode === 'outlet') {
+        alert("Voiding/Reversing transactions is forbidden on Outlet Terminals.");
+        return;
+    }
     if (confirm('Are you sure you want to reverse this transaction? This will refund the amount and restore stock.')) {
         reverseTransaction(transactionId);
     }

@@ -6,6 +6,7 @@ const cors = require('cors');
 const qrcode = require('qrcode');
 const crypto = require('crypto');
 const os = require('os');
+const dgram = require('dgram');
 const Store = require('electron-store');
 const { autoUpdater } = require('electron-updater');
 const { initDB, migrateLegacyData, readJsonFileFallback, writeJsonFileFallback, backupDB, closeDB } = require('./sqlite-db.cjs');
@@ -21,8 +22,21 @@ const store = new Store();
  */
 
 // Define paths for storing user data and assets.
+// Parse command line arguments
+const args = process.argv.slice(app.isPackaged ? 1 : 2);
+const modeArg = args.find(arg => arg.startsWith('--mode='))?.split('=')[1];
+const portArg = args.find(arg => arg.startsWith('--port='))?.split('=')[1];
+const apiPort = portArg ? parseInt(portArg) : 3000;
+
 // Switch to a more secure/stable directory on Windows (e.g., C:\ProgramData) to prevent crashes on first launch or user-specific permissions issues.
 let baseDataPath;
+let appName = 'whiz-pos';
+
+// Add suffix for instance isolation in development or specific modes
+if (modeArg) {
+    appName = `whiz-pos-${modeArg}`;
+}
+
 if (process.platform === 'win32') {
     // Safely get commonAppData or fallback to environment variable / hardcoded C:\ProgramData
     let commonAppData;
@@ -31,7 +45,7 @@ if (process.platform === 'win32') {
     } catch (e) {
         commonAppData = process.env.PROGRAMDATA || 'C:\\ProgramData';
     }
-    baseDataPath = path.join(commonAppData, 'whiz-pos');
+    baseDataPath = path.join(commonAppData, appName);
 
     // Override userData globally so internal modules use this path too
     try {
@@ -40,7 +54,14 @@ if (process.platform === 'win32') {
         // Ignore if we can't set it
     }
 } else {
-    baseDataPath = app.getPath('userData');
+    // On Mac/Linux, if mode is specified, we want to isolate the userData path too
+    if (modeArg) {
+        const homeDataPath = app.getPath('appData');
+        baseDataPath = path.join(homeDataPath, appName);
+        app.setPath('userData', baseDataPath);
+    } else {
+        baseDataPath = app.getPath('userData');
+    }
 }
 
 // Custom Logger Setup
@@ -261,6 +282,8 @@ app.commandLine.appendSwitch('remote-debugging-port', '9222');
 let apiKey = null;
 let server = null;
 global.connectedDevicesMap = new Map();
+global.outletsMap = new Map(); // Store approved outlets
+global.pendingOutletsMap = new Map(); // Store outlets waiting for approval
 
 // --- NEW BACKEND IMPLEMENTATION: Session & User Management ---
 
@@ -458,6 +481,77 @@ async function initApiKey() {
     }
 }
 
+
+function startUdpBroadcast() {
+    const message = JSON.stringify({
+        type: 'WHIZ_POS_SERVER',
+        name: 'Main Server',
+        ip: getLocalIpAddress(),
+        port: 3000
+    });
+
+    const client = dgram.createSocket('udp4');
+
+    setInterval(() => {
+        client.send(message, 5353, '255.255.255.255', (err) => {
+            if (err) console.error('UDP Broadcast error:', err);
+        });
+    }, 5000); // Broadcast every 5 seconds
+}
+
+let udpDiscoverySocket = null;
+const discoveredServers = new Map();
+
+function startUdpDiscovery() {
+    if (udpDiscoverySocket) return;
+
+    udpDiscoverySocket = dgram.createSocket('udp4');
+
+    udpDiscoverySocket.on('message', (msg, rinfo) => {
+        try {
+            const data = JSON.parse(msg.toString());
+            if (data.type === 'WHIZ_POS_SERVER') {
+                discoveredServers.set(data.ip, {
+                    ...data,
+                    lastSeen: Date.now()
+                });
+
+                const mainWindow = BrowserWindow.getAllWindows()[0];
+                if (mainWindow) {
+                    mainWindow.webContents.send('discovered-servers', Array.from(discoveredServers.values()));
+                }
+            }
+        } catch (e) {}
+    });
+
+    udpDiscoverySocket.on('error', (err) => {
+        console.error('UDP Discovery error:', err);
+        udpDiscoverySocket.close();
+        udpDiscoverySocket = null;
+    });
+
+    udpDiscoverySocket.bind(5353, '0.0.0.0', () => {
+        udpDiscoverySocket.setBroadcast(true);
+    });
+
+    // Cleanup stale servers
+    setInterval(() => {
+        const now = Date.now();
+        let changed = false;
+        for (const [ip, server] of discoveredServers.entries()) {
+            if (now - server.lastSeen > 15000) {
+                discoveredServers.delete(ip);
+                changed = true;
+            }
+        }
+        if (changed) {
+            const mainWindow = BrowserWindow.getAllWindows()[0];
+            if (mainWindow) {
+                mainWindow.webContents.send('discovered-servers', Array.from(discoveredServers.values()));
+            }
+        }
+    }, 10000);
+}
 
 /**
  * Gets the local IPv4 address of the machine.
@@ -698,6 +792,16 @@ function startApiServer() {
     });
 
     // POST /api/sync - Handle Push Operations
+    apiApp.post('/api/sync_push', authMiddleware, async (req, res) => {
+        const { type, data } = req.body;
+
+        const mainWindow = BrowserWindow.getAllWindows()[0];
+        if (mainWindow) {
+            mainWindow.webContents.send('sync-push-update', { type, data });
+        }
+        res.json({ success: true });
+    });
+
     apiApp.post('/api/sync', authMiddleware, async (req, res) => {
         const operations = req.body;
         // Support wrapping operations in an object { operations: [] } or just array
@@ -868,8 +972,62 @@ function startApiServer() {
         }
     });
 
-    server = apiApp.listen(3000, '0.0.0.0', () => {
-        console.log('API server started on port 3000');
+    server = apiApp.listen(apiPort, '0.0.0.0', () => {
+        console.log(`API server started on port ${apiPort}`);
+        // Only start broadcasting if mode is server or not specified (default)
+        if (!modeArg || modeArg === 'server') {
+            startUdpBroadcast();
+        }
+    });
+
+    apiApp.post('/api/register-outlet', (req, res) => {
+        const { outletName, ip } = req.body;
+        if (!outletName) return res.status(400).json({ error: 'Missing outlet name' });
+
+        const outletId = crypto.createHash('md5').update(outletName + ip).digest('hex');
+
+        // Check if already approved
+        if (global.outletsMap.has(outletId)) {
+            return res.json({ status: 'approved', apiKey });
+        }
+
+        global.pendingOutletsMap.set(outletId, {
+            id: outletId,
+            name: outletName,
+            ip: ip || req.ip.replace('::ffff:', ''),
+            lastSeen: new Date().toISOString()
+        });
+
+        console.log(`[Handshake] New outlet registration request: ${outletName} (${req.ip})`);
+
+        // Notify renderer
+        const mainWindow = BrowserWindow.getAllWindows()[0];
+        if (mainWindow) {
+            mainWindow.webContents.send('pending-outlets-update', Array.from(global.pendingOutletsMap.values()));
+        }
+
+        res.json({ status: 'pending' });
+    });
+
+    apiApp.get('/api/check-approval/:outletId', (req, res) => {
+        const { outletId } = req.params;
+        if (global.outletsMap.has(outletId)) {
+            res.json({ status: 'approved', apiKey });
+        } else {
+            res.json({ status: 'pending' });
+        }
+    });
+
+    apiApp.get('/api/backup-raw', authMiddleware, async (req, res) => {
+        try {
+            const tempPath = path.join(os.tmpdir(), `backup_${Date.now()}.wpos`);
+            await backupDB(tempPath);
+            res.sendFile(tempPath, async () => {
+                try { await fs.unlink(tempPath); } catch (e) {}
+            });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
     });
 
     server.on('error', (err) => {
@@ -897,6 +1055,15 @@ app.whenReady().then(async () => {
   await ensureDataFilesExist();
   await optimizeData(); // Data Optimization on Startup
   await initApiKey(); // Init and persist API Key
+
+  // Load approved outlets
+  try {
+      const approvedOutlets = await readJsonFile('approved-outlets.json');
+      if (Array.isArray(approvedOutlets)) {
+          approvedOutlets.forEach(o => global.outletsMap.set(o.id, o));
+      }
+  } catch (e) {}
+
   startApiServer();
 
   // Register a custom protocol to serve images from the assets directory
@@ -921,6 +1088,17 @@ app.whenReady().then(async () => {
       } catch (e) {
           return { success: false, error: e.message };
       }
+  });
+
+  ipcMain.handle('relaunch-with-mode', (event, mode) => {
+      console.log(`[Relaunch] Restarting app in ${mode} mode...`);
+
+      const port = mode === 'server' ? 3000 : 3001;
+
+      app.relaunch({
+          args: process.argv.slice(1).concat([`--mode=${mode}`, `--port=${port}`])
+      });
+      app.exit(0);
   });
 
   ipcMain.handle('auth-logout', async (event, token) => {
@@ -956,6 +1134,26 @@ app.whenReady().then(async () => {
           await UserManager.deleteUser(userId);
           return { success: true };
       } catch (e) {
+          return { success: false, error: e.message };
+      }
+  });
+
+  ipcMain.handle('dev-reset', async () => {
+      try {
+          console.log('[Dev Reset] Triggered. Wiping data and restarting...');
+
+          // Close DB if open
+          closeDB();
+
+          // Wipe directories
+          await fs.rm(baseDataPath, { recursive: true, force: true });
+
+          // Relaunch and quit
+          app.relaunch();
+          app.exit();
+          return { success: true };
+      } catch (e) {
+          console.error('[Dev Reset] Failed:', e);
           return { success: false, error: e.message };
       }
   });
@@ -1088,6 +1286,42 @@ app.whenReady().then(async () => {
   });
 
   // --- Logs ---
+  ipcMain.handle('start-discovery', () => {
+      startUdpDiscovery();
+      return true;
+  });
+
+  ipcMain.handle('get-app-mode', () => {
+      return modeArg || null;
+  });
+
+  ipcMain.handle('get-discovered-servers', () => {
+      return Array.from(discoveredServers.values());
+  });
+
+  ipcMain.handle('approve-outlet', async (event, outletId) => {
+      const outlet = global.pendingOutletsMap.get(outletId);
+      if (outlet) {
+          global.outletsMap.set(outletId, { ...outlet, status: 'approved' });
+          global.pendingOutletsMap.delete(outletId);
+
+          // Persist approved outlets
+          const outletsArr = Array.from(global.outletsMap.values());
+          await writeJsonFile('approved-outlets.json', outletsArr);
+
+          return { success: true };
+      }
+      return { success: false, error: 'Outlet not found' };
+  });
+
+  ipcMain.handle('get-pending-outlets', () => {
+      return Array.from(global.pendingOutletsMap.values());
+  });
+
+  ipcMain.handle('get-approved-outlets', () => {
+      return Array.from(global.outletsMap.values());
+  });
+
   ipcMain.handle('get-logs', async () => {
       try {
           const content = await fs.readFile(logFilePath, 'utf-8');
@@ -1114,27 +1348,52 @@ app.whenReady().then(async () => {
   // --- Automated Backup Daemon ---
   setInterval(async () => {
       try {
-          let businessName = 'Business';
-          try {
-              const config = await readJsonFileFallback('business-setup.json');
-              if (config && config.businessName) {
-                  businessName = config.businessName.replace(/[^a-z0-9]/gi, '_');
+          const businessSetup = await readJsonFileFallback('business-setup.json');
+          if (businessSetup && businessSetup.mode === 'server') {
+              // Server Backups
+              const docsPath = path.join(app.getPath('documents'), 'WhizPOS');
+              const mainServerPath = path.join(docsPath, 'MainServer');
+              await fs.mkdir(mainServerPath, { recursive: true });
+
+              const timestamp = new Date().toISOString().replace(/T/, '_').replace(/:/g, '-').slice(0, 16);
+              const fileName = `${timestamp}_server_backup.wpos`;
+              await backupDB(path.join(mainServerPath, fileName));
+
+              // Pull from Outlets
+              for (const [id, outlet] of global.outletsMap.entries()) {
+                  try {
+                      console.log(`[Daemon] Pulling backup from outlet: ${outlet.name}`);
+                    // Outlets run on port 3001 as per npm run dev-outlet / relaunch logic
+                    const response = await fetch(`http://${outlet.ip}:3001/api/backup-raw`, {
+                          headers: { 'X-API-KEY': apiKey }
+                      });
+                      if (response.ok) {
+                          const outletBackupPath = path.join(docsPath, 'Outlets', outlet.name.replace(/[^a-z0-9]/gi, '_'));
+                          await fs.mkdir(outletBackupPath, { recursive: true });
+                          const buffer = await response.arrayBuffer();
+                          await fs.writeFile(path.join(outletBackupPath, `${timestamp}_${outlet.name}.wpos`), Buffer.from(buffer));
+                      }
+                  } catch (e) {
+                      console.error(`[Daemon] Failed to pull from ${outlet.name}:`, e.message);
+                  }
               }
-          } catch (e) {}
+          } else {
+              // Legacy/Standard Backup logic
+              let businessName = 'Business';
+              if (businessSetup && businessSetup.businessName) {
+                  businessName = businessSetup.businessName.replace(/[^a-z0-9]/gi, '_');
+              }
 
-          const timestamp = new Date().toISOString().replace(/T/, '_').replace(/:/g, '-').slice(0, 16); // YYYY-MM-DD_HH-MM
-          const fileName = `${timestamp}_backup_${businessName}.wpos`;
-
-          // Documents folder
-          const docsPath = app.getPath('documents');
-          const backupPath = path.join(docsPath, fileName);
-
-          await backupDB(backupPath);
-          console.log(`[Daemon] Automated backup created: ${backupPath}`);
+              const timestamp = new Date().toISOString().replace(/T/, '_').replace(/:/g, '-').slice(0, 16);
+              const fileName = `${timestamp}_backup_${businessName}.wpos`;
+              const docsPath = path.join(app.getPath('documents'), 'WhizPOS');
+              await fs.mkdir(docsPath, { recursive: true });
+              await backupDB(path.join(docsPath, fileName));
+          }
       } catch (error) {
           console.error('[Daemon] Automated backup failed:', error);
       }
-  }, 60 * 60 * 1000); // 60 minutes
+  }, 2 * 60 * 60 * 1000); // 2 hours
 
   ipcMain.handle('backup-data', async () => {
     try {
@@ -1334,7 +1593,11 @@ app.whenReady().then(async () => {
    */
   ipcMain.on('print-receipt', async (event, transaction, businessSetup, isReprint = false) => {
       const htmlContent = await generateReceipt(transaction, businessSetup, isReprint);
-      printHtml(htmlContent);
+      const printOptions = {};
+      if (businessSetup.duplicateReceipts && !isReprint) {
+          printOptions.copies = 2;
+      }
+      printHtml(htmlContent, printOptions);
   });
 
   /**

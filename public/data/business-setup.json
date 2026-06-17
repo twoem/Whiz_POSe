@@ -1,16 +1,10 @@
 {
-  "businessName": "Whiz Cafe",
-  "businessId": "12345",
-  "apiKey": "abcdefg",
-  "address": "123 Main St",
-  "phone": "555-555-5555",
-  "email": "test@test.com",
-  "taxRate": 0.16,
-  "currency": "KES",
-  "receiptHeader": "Welcome to WHIZ POS",
-  "receiptFooter": "Thank you for your business!",
-  "printerType": "thermal",
+  "businessName": "Whiz Outlet Westlands",
+  "outletName": "Westlands Branch",
   "isSetup": true,
   "isLoggedIn": false,
+  "mode": "outlet",
+  "status": "pending",
+  "apiUrl": "http://localhost:3000",
   "createdAt": "2023-01-01T00:00:00.000Z"
 }
